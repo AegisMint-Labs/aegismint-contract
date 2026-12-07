@@ -6,7 +6,14 @@
 [![Stellar Network](https://img.shields.io/badge/Stellar-Soroban-blue.svg)](https://stellar.org/soroban)
 [![Rust Edition](https://img.shields.io/badge/Rust-2024-orange.svg)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Build Status](https://github.com/AegisMint-Labs/aegismint-contract/workflows/Rust%20CI/badge.svg)](https://github.com/AegisMint-Labs/aegismint-contract/actions)
+[![Latest Release](https://img.shields.io/github/v/release/AegisMint-Labs/aegismint-contract)](https://github.com/AegisMint-Labs/aegismint-contract/releases)
+[![Testnet](https://img.shields.io/badge/Testnet-Live-green.svg)](https://stellar.expert/explorer/testnet/contract/CB7VZCJWUBZZFAFYZYSPATZEOFUZKP2PJ2DNRA6KVC5HYN3FFY5AJ5NP)
 
+
+</div>
+
+**📖 [Documentation](docs/README.md)** | **🚀 [Quick Start](docs/guides/quick-start.md)** | **📦 [Latest Release](https://github.com/AegisMint-Labs/aegismint-contract/releases)**
 
 </div>
 
