@@ -1,0 +1,239 @@
+name: Security Scan
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  schedule:
+    - cron: '0 0 * * 0'  # Weekly scan every Sunday at midnight
+
+jobs:
+  malware-screening:
+    name: Malware & Supply Chain Security Scan
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history for better detection
+
+      - name: Scan for malicious patterns in Rust code
+        run: |
+          #!/bin/bash
+          set -e
+          
+          echo "🔍 Scanning Rust contract code for malicious patterns..."
+          
+          HITS=()
+          
+          # Scan all Rust files
+          while IFS= read -r -d '' file; do
+            echo "Scanning: $file"
+            
+            # Check for suspicious external process execution
+            if grep -E "(std::process::Command|tokio::process::Command)" "$file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Suspicious process execution in: $file")
+            fi
+            
+            # Check for network operations in contracts (should use Soroban SDK only)
+            if grep -E "(reqwest|hyper|tokio::net|std::net)" "$file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Network operation detected in contract: $file")
+            fi
+            
+            # Check for file system operations (contracts shouldn't access FS)
+            if grep -E "(std::fs::|tokio::fs::)" "$file" > /dev/null 2>&1; then
+              HITS+=("⚠️  File system access in contract: $file")
+            fi
+            
+            # Check for unsafe Rust blocks (requires review)
+            if grep -E "unsafe\s*\{" "$file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Unsafe Rust block found (requires security review): $file")
+            fi
+            
+            # Check for environment variable access
+            if grep -E "std::env::" "$file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Environment variable access in contract: $file")
+            fi
+            
+            # Check for direct memory manipulation
+            if grep -E "(std::ptr::|std::mem::transmute)" "$file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Direct memory manipulation detected: $file")
+            fi
+            
+            # Check for suspicious base64/hex decoding
+            if grep -E "(base64::decode|hex::decode)" "$file" | grep -v "test" > /dev/null 2>&1; then
+              HITS+=("⚠️  Base64/hex decoding in production code: $file")
+            fi
+            
+          done < <(find contracts -name "*.rs" -type f -print0)
+          
+          # Report findings
+          if [ ${#HITS[@]} -gt 0 ]; then
+            echo ""
+            echo "❌ Security scan found ${#HITS[@]} potential issues:"
+            printf '%s\n' "${HITS[@]}"
+            exit 1
+          else
+            echo "✅ No malicious patterns detected in Rust code"
+          fi
+
+      - name: Scan Cargo.toml for suspicious dependencies
+        run: |
+          #!/bin/bash
+          set -e
+          
+          echo "🔍 Scanning Cargo dependencies..."
+          
+          HITS=()
+          
+          # Check for typosquatting in common dependencies
+          while IFS= read -r -d '' cargo_file; do
+            echo "Scanning: $cargo_file"
+            
+            # Known typosquatting patterns for Stellar/Soroban
+            if grep -E "sorban-sdk|sorobon-sdk|stellar-skd" "$cargo_file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Misspelled soroban-sdk dependency in: $cargo_file")
+            fi
+            
+            # Check for suspicious crates with similar names
+            if grep -E "serde_jsonn|tokeo|regx" "$cargo_file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Potential typosquatting dependency in: $cargo_file")
+            fi
+            
+            # Check for git dependencies (supply chain risk)
+            if grep -E "git\s*=\s*['\"]" "$cargo_file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Git dependency detected (supply chain risk): $cargo_file")
+            fi
+            
+            # Check for dependencies without version constraints
+            if grep -E "^\s*[a-z0-9_-]+\s*=\s*['\"][*]" "$cargo_file" > /dev/null 2>&1; then
+              HITS+=("⚠️  Wildcard version dependency detected: $cargo_file")
+            fi
+            
+          done < <(find . -name "Cargo.toml" -type f -print0)
+          
+          if [ ${#HITS[@]} -gt 0 ]; then
+            echo ""
+            echo "❌ Dependency scan found ${#HITS[@]} potential issues:"
+            printf '%s\n' "${HITS[@]}"
+            exit 1
+          else
+            echo "✅ No suspicious dependencies detected"
+          fi
+
+      - name: Scan for hidden malicious code
+        run: |
+          #!/bin/bash
+          set -e
+          
+          echo "🔍 Scanning for obfuscated/hidden malicious code..."
+          
+          HITS=()
+          
+          # Scan all text files
+          while IFS= read -r -d '' file; do
+            # Skip binary files and large files
+            if file "$file" | grep -q "text"; then
+              
+              # Check for unusually long whitespace (code hiding technique)
+              if grep -P "\s{200,}" "$file" > /dev/null 2>&1; then
+                HITS+=("⚠️  Code hidden after unusually long whitespace: $file")
+              fi
+              
+              # Check for Unicode homoglyphs (visual spoofing)
+              if grep -P "[\x{0400}-\x{04FF}\x{0500}-\x{052F}]" "$file" > /dev/null 2>&1; then
+                HITS+=("⚠️  Cyrillic characters detected (possible homoglyph attack): $file")
+              fi
+              
+              # Check for right-to-left override characters
+              if grep -P "[\x{202E}\x{202D}]" "$file" > /dev/null 2>&1; then
+                HITS+=("⚠️  Unicode direction override detected (file name spoofing): $file")
+              fi
+              
+              # Check for suspicious comments that might hide code
+              if grep -E "//\s{50,}" "$file" > /dev/null 2>&1; then
+                HITS+=("⚠️  Suspicious long-whitespace comment: $file")
+              fi
+              
+            fi
+          done < <(find . -type f ! -path "./.git/*" ! -path "./target/*" -print0)
+          
+          if [ ${#HITS[@]} -gt 0 ]; then
+            echo ""
+            echo "❌ Hidden code scan found ${#HITS[@]} potential issues:"
+            printf '%s\n' "${HITS[@]}"
+            exit 1
+          else
+            echo "✅ No hidden malicious code detected"
+          fi
+
+      - name: Scan GitHub Actions workflows
+        run: |
+          #!/bin/bash
+          set -e
+          
+          echo "🔍 Scanning GitHub Actions workflows..."
+          
+          HITS=()
+          
+          while IFS= read -r -d '' workflow; do
+            echo "Scanning: $workflow"
+            
+            # Check for suspicious curl/wget downloads
+            if grep -E "(curl|wget).*\|\s*(ba)?sh" "$workflow" > /dev/null 2>&1; then
+              HITS+=("⚠️  Piped shell execution from download: $workflow")
+            fi
+            
+            # Check for base64 encoded commands
+            if grep -E "base64\s*-d.*\|" "$workflow" > /dev/null 2>&1; then
+              HITS+=("⚠️  Base64 decoded command execution: $workflow")
+            fi
+            
+            # Check for secrets in workflow files
+            if grep -E "(password|token|key|secret).*=.*['\"][^'\"]{20,}" "$workflow" > /dev/null 2>&1; then
+              HITS+=("⚠️  Potential hardcoded secret: $workflow")
+            fi
+            
+            # Check for 3rd party actions without pinned versions
+            if grep -E "uses:.*@(main|master|latest)" "$workflow" > /dev/null 2>&1; then
+              HITS+=("⚠️  Unpinned GitHub Action (supply chain risk): $workflow")
+            fi
+            
+          done < <(find .github/workflows -name "*.yml" -o -name "*.yaml" -type f -print0)
+          
+          if [ ${#HITS[@]} -gt 0 ]; then
+            echo ""
+            echo "⚠️  Workflow scan found ${#HITS[@]} potential issues:"
+            printf '%s\n' "${HITS[@]}"
+            # Don't fail on workflow warnings, just alert
+          else
+            echo "✅ No suspicious workflow patterns detected"
+          fi
+
+      - name: Run cargo-audit for known vulnerabilities
+        run: |
+          cargo install cargo-audit
+          cargo audit
+
+      - name: Check for leaked secrets
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: moderate
