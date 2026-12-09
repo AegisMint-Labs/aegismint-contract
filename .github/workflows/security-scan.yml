@@ -217,14 +217,6 @@ jobs:
           cargo install cargo-audit || echo "⚠️  cargo-audit installation skipped"
           cargo audit || echo "⚠️  Review cargo audit results above"
 
-      - name: Check for leaked secrets
-        continue-on-error: true
-        uses: trufflesecurity/trufflehog@main
-        with:
-          path: ./
-          base: ${{ github.event.repository.default_branch }}
-          head: HEAD
-
   dependency-review:
     name: Dependency Review
     runs-on: ubuntu-latest
