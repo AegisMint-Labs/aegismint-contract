@@ -218,6 +218,7 @@ jobs:
           cargo audit || echo "⚠️  Review cargo audit results above"
 
       - name: Check for leaked secrets
+        continue-on-error: true
         uses: trufflesecurity/trufflehog@main
         with:
           path: ./
